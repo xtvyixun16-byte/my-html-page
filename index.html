@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>20 Seconds Evolution: Class Update</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #1a1a1a; font-family: 'Segoe UI', sans-serif; color: white; user-select: none; }
+        
+        /* UI 层 */
+        #ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; display: flex; flex-direction: column; }
+        
+        /* 顶部 HUD */
+        #hud { display: flex; justify-content: space-between; padding: 20px; font-weight: 900; text-shadow: 2px 2px 0 #000; z-index: 10; }
+        .stat-box { background: rgba(0,0,0,0.5); padding: 10px 20px; border-radius: 20px; border: 2px solid rgba(255,255,255,0.2); }
+        .stat { font-size: 20px; color: #fff; }
+        #timer { font-size: 40px; color: #ffeb3b; min-width: 120px; text-align: center; }
+        
+        /* 技能冷却条 (在鼠标旁或底部) */
+        #skill-hud { position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%); text-align: center; }
+        #skill-bar-bg { width: 200px; height: 10px; background: #333; border-radius: 5px; border: 2px solid #fff; overflow: hidden; margin-top: 5px; }
+        #skill-bar-fill { width: 100%; height: 100%; background: #00e676; transform-origin: left; transition: width 0.1s linear; }
+        #skill-text { font-size: 14px; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; }
+
+        /* 菜单 & 职业选择 */
+        #menu-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: auto; z-index: 20; backdrop-filter: blur(5px); }
+        h1 { font-size: 50px; margin: 0 0 10px 0; color: #ffeb3b; text-transform: uppercase; letter-spacing: 2px; text-shadow: 0 0 20px rgba(255, 235, 59, 0.5); }
+        p.subtitle { color: #aaa; margin-bottom: 40px; font-size: 18px; }
+        
+        #class-container { display: flex; gap: 20px; }
+        .class-card { 
+            width: 220px; background: #2d2d2d; border: 2px solid #444; border-radius: 15px; 
+            padding: 20px; text-align: center; cursor: pointer; transition: 0.3s; position: relative; overflow: hidden;
+        }
+        .class-card:hover { transform: translateY(-10px); border-color: #fff; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+        .class-icon { font-size: 50px; margin-bottom: 15px; }
+        .class-name { font-size: 24px; font-weight: bold; margin-bottom: 10px; }
+        .class-desc { font-size: 14px; color: #bbb; line-height: 1.4; margin-bottom: 15px; }
+        .class-stat { font-size: 12px; color: #888; display: flex; justify-content: space-between; margin-top: 5px; border-bottom: 1px solid #444; padding-bottom: 2px; }
+        
+        /* 游戏结束面板 */
+        #game-over-panel { display: none; text-align: center; }
+        button.retry-btn { padding: 15px 40px; font-size: 24px; background: #ff4757; color: white; border: none; border-radius: 50px; cursor: pointer; margin-top: 20px; font-weight: bold; box-shadow: 0 5px 15px rgba(255, 71, 87, 0.4); transition: 0.2s; }
+        button.retry-btn:hover { background: #ff6b81; transform: scale(1.05); }
+
+        /* 灾难横幅 */
+        #event-banner {
+            position: absolute; top: 15%; width: 100%; text-align: center;
+            font-size: 32px; color: #ff4757; font-weight: 900; 
+            text-shadow: 2px 2px 0 #000; opacity: 0; transition: opacity 0.5s; pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="ui-layer">
+        <div id="hud">
+            <div class="stat-box">LV <span id="lv-disp">1</span> <span id="weapon-name" style="color:#ddd">木剑</span></div>
+            <div id="timer">30.00</div>
+            <div class="stat-box">☠️ <span id="kill-disp">0</span></div>
+        </div>
+        <div id="event-banner">⚠️ 警告：轰炸区生成！</div>
+        
+        <div id="skill-hud" style="display:none;">
+            <div id="skill-text">右键释放技能</div>
+            <div id="skill-bar-bg"><div id="skill-bar-fill"></div></div>
+        </div>
+    </div>
+
+    <div id="menu-layer">
+        <div id="start-panel">
+            <h1>20 Seconds Evolution</h1>
+            <p class="subtitle">选择你的职业，活过30秒</p>
+            
+            <div id="class-container">
+                <div class="class-card" onclick="selectClass('berserker')" style="border-bottom: 5px solid #ff5252">
+                    <div class="class-icon">⚔️</div>
+                    <div class="class-name" style="color:#ff5252">狂战士</div>
+                    <div class="class-desc">均衡战士。技能：<br><strong style="color:white">旋风斩</strong><br>持续对周围造成伤害。</div>
+                    <div class="class-stat"><span>生命</span> <span>120%</span></div>
+                    <div class="class-stat"><span>速度</span> <span>100%</span></div>
+                </div>
+
+                <div class="class-card" onclick="selectClass('rogue')" style="border-bottom: 5px solid #e040fb">
+                    <div class="class-icon">⚡</div>
+                    <div class="class-name" style="color:#e040fb">刺 客</div>
+                    <div class="class-desc">高机动脆皮。技能：<br><strong style="color:white">暗影冲刺</strong><br>瞬间位移 + 短暂无敌。</div>
+                    <div class="class-stat"><span>生命</span> <span>70%</span></div>
+                    <div class="class-stat"><span>速度</span> <span>140%</span></div>
+                </div>
+
+                <div class="class-card" onclick="selectClass('titan')" style="border-bottom: 5px solid #4caf50">
+                    <div class="class-icon">🛡️</div>
+                    <div class="class-name" style="color:#4caf50">泰 坦</div>
+                    <div class="class-desc">极高生存。技能：<br><strong style="color:white">大地震击</strong><br>击退敌人并造成晕眩。</div>
+                    <div class="class-stat"><span>生命</span> <span>200%</span></div>
+                    <div class="class-stat"><span>速度</span> <span>70%</span></div>
+                </div>
+            </div>
+        </div>
+
+        <div id="game-over-panel">
+            <h1 id="end-title">GAME OVER</h1>
+            <p id="end-sub" style="font-size:24px; color:#fff">...</p>
+            <button class="retry-btn" onclick="resetMenu()">返回主菜单</button>
+        </div>
+    </div>
+
+<script>
+    // --- 核心配置 ---
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    // 禁用右键菜单（用于技能）
+    window.oncontextmenu = () => false;
+
+    // 武器进化表
+    const WEAPONS = [
+        { name: "木剑", range: 50, color: "#8d6e63", width: 10, cd: 400 },
+        { name: "铁剑", range: 75, color: "#b0bec5", width: 14, cd: 350 },
+        { name: "长枪", range: 120, color: "#ef5350", width: 12, cd: 300 }, 
+        { name: "激光刀", range: 160, color: "#00e676", width: 25, cd: 200 }, 
+        { name: "神器·诸神黄昏", range: 280, color: "#ffd700", width: 60, cd: 100 }
+    ];
+
+    // 职业配置
+    const CLASS_CONFIG = {
+        berserker: { name: "狂战士", hpMul: 1.2, spdMul: 1.0, color: "#ff5252", skillCd: 5, skillDur: 1.5 },
+        rogue:     { name: "刺客",   hpMul: 0.7, spdMul: 1.4, color: "#e040fb", skillCd: 3, skillDur: 0.3 },
+        titan:     { name: "泰坦",   hpMul: 2.0, spdMul: 0.7, color: "#4caf50", skillCd: 6, skillDur: 0.5 }
+    };
+
+    let gameState = "MENU"; // MENU, PLAYING, END
+    let lastTime = 0;
+    let timer = 30;
+    
+    // 玩家对象
+    let player = { 
+        x: 0, y: 0, size: 20, level: 0, kills: 0, 
+        baseSpeed: 5, speed: 5, maxHp: 100, hp: 100, dead: false, 
+        attackCd: 0, angle: 0, classType: 'berserker',
+        skillCdTimer: 0, skillActiveTimer: 0, isInvulnerable: false
+    };
+
+    let enemies = [];
+    let particles = [];
+    let hazards = []; 
+    let camera = { x: 0, y: 0 };
+    
+    // 输入
+    const keys = {};
+    const mouse = { x: 0, y: 0, leftDown: false, rightDown: false };
+
+    // 初始化
+    function resize() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    window.addEventListener('keydown', e => {
+        keys[e.key.toLowerCase()] = true;
+        if(e.key === 'Shift') activateSkill();
+    });
+    window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+    window.addEventListener('mousemove', e => { mouse.x = e.clientX; mouse.y = e.clientY; });
+    window.addEventListener('mousedown', (e) => {
+        if(e.button === 0) mouse.leftDown = true;
+        if(e.button === 2) activateSkill();
+    });
+    window.addEventListener('mouseup', (e) => {
+        if(e.button === 0) mouse.leftDown = false;
+    });
+
+    // --- 游戏流程 ---
+
+    function resetMenu() {
+        document.getElementById('menu-layer').style.display = 'flex';
+        document.getElementById('start-panel').style.display = 'block';
+        document.getElementById('game-over-panel').style.display = 'none';
+        document.getElementById('skill-hud').style.display = 'none';
+        gameState = "MENU";
+    }
+
+    function selectClass(type) {
+        const conf = CLASS_CONFIG[type];
+        
+        // 初始化玩家属性
+        player.classType = type;
+        player.x = 0; player.y = 0;
+        player.level = 0; player.kills = 0; 
+        player.maxHp = 100 * conf.hpMul;
+        player.hp = player.maxHp;
+        player.baseSpeed = 5 * conf.spdMul;
+        player.speed = player.baseSpeed;
+        player.dead = false;
+        player.skillCdTimer = 0;
+        player.skillActiveTimer = 0;
+        player.isInvulnerable = false;
+        
+        timer = 30;
+        enemies = [];
+        hazards = [];
+        particles = [];
+        for(let i=0; i<40; i++) spawnEnemy(); // 更多敌人
+
+        // UI 切换
+        document.getElementById('menu-layer').style.display = 'none';
+        document.getElementById('skill-hud').style.display = 'block';
+        document.getElementById('skill-text').innerText = `${conf.name} 技能 (右键)`;
+        
+        gameState = "PLAYING";
+        updateUI();
+    }
+
+    function spawnEnemy() {
+        const angle = Math.random() * Math.PI * 2;
+        const dist = 400 + Math.random() * 800;
+        enemies.push({
+            x: player.x + Math.cos(angle) * dist,
+            y: player.y + Math.sin(angle) * dist,
+            size: 20,
+            hp: 1, // 碰一下就死，爽游设定
+            speed: 2 + Math.random() * 2.5,
+            pushX: 0, pushY: 0 // 被击退向量
+        });
+    }
+
+    // --- 技能逻辑 ---
+    function activateSkill() {
+        if(gameState !== "PLAYING" || player.dead) return;
+        if(player.skillCdTimer > 0) return;
+
+        const conf = CLASS_CONFIG[player.classType];
+        player.skillCdTimer = conf.skillCd;
+        player.skillActiveTimer = conf.skillDur;
+
+        // 释放瞬间效果
+        if (player.classType === 'rogue') {
+            // 刺客：瞬间加速冲刺
+            player.isInvulnerable = true;
+            createDashEffect();
+        } else if (player.classType === 'titan') {
+            // 泰坦：震退周围
+            createShockwave();
+        }
+    }
+
+    function handleSkillUpdate(dt) {
+        if (player.skillActiveTimer > 0) {
+            player.skillActiveTimer -= dt;
+            
+            // 持续性技能效果
+            if (player.classType === 'berserker') {
+                // 狂战士：旋风斩 (自动攻击周围)
+                player.angle += 10 * dt; // 疯狂旋转
+                enemies.forEach((e, i) => {
+                    const dist = Math.hypot(e.x - player.x, e.y - player.y);
+                    if (dist < 80) killEnemy(i, e.x, e.y);
+                });
+                // 生成旋转粒子
+                if(Math.random() > 0.5) {
+                    particles.push({
+                         x: player.x + (Math.random()-0.5)*60, y: player.y + (Math.random()-0.5)*60,
+                         vx: 0, vy: 0, life: 0.2, color: 'rgba(255,255,255,0.5)', size: 2
+                    });
+                }
+            } else if (player.classType === 'rogue') {
+                // 刺客冲刺中
+                const moveDist = 20 * dt * 60; // 极快速度
+                player.x += Math.cos(player.angle) * moveDist;
+                player.y += Math.sin(player.angle) * moveDist;
+            }
+
+            if (player.skillActiveTimer <= 0) {
+                // 技能结束清理
+                player.isInvulnerable = false;
+            }
+        }
+
+        if (player.skillCdTimer > 0) {
+            player.skillCdTimer -= dt;
+        }
+    }
+
+    function createShockwave() {
+        // 泰坦技能视觉 + 逻辑
+        particles.push({x: player.x, y: player.y, size: 10, life: 0.5, type: 'ring', maxR: 200, color: '#4caf50'});
+        
+        enemies.forEach((e, i) => {
+            const dx = e.x - player.x;
+            const dy = e.y - player.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist < 200) {
+                // 击退
+                const force = 1000 / (dist + 1);
+                e.x += (dx/dist) * 150;
+                e.y += (dy/dist) * 150;
+                // 造成伤害
+                killEnemy(i, e.x, e.y);
+            }
+        });
+    }
+
+    function createDashEffect() {
+        for(let i=0; i<10; i++) {
+             particles.push({
+                x: player.x, y: player.y,
+                vx: -Math.cos(player.angle)*5 + (Math.random()-0.5)*2,
+                vy: -Math.sin(player.angle)*5 + (Math.random()-0.5)*2,
+                life: 0.5, color: '#e040fb', size: 4
+            });
+        }
+    }
+
+    // --- 主循环逻辑 ---
+
+    function update(dt) {
+        if (gameState !== "PLAYING") return;
+
+        timer -= dt;
+        if (timer <= 0) gameOver(true);
+
+        // 随机事件
+        if (Math.floor(timer) % 8 === 0 && Math.floor(timer) !== 30 && hazards.length < 3) {
+             createHazard();
+        }
+
+        handleSkillUpdate(dt);
+
+        // 玩家移动 (如果不在冲刺状态)
+        if (player.classType !== 'rogue' || player.skillActiveTimer <= 0) {
+            let dx = 0, dy = 0;
+            if (keys['w']) dy = -1;
+            if (keys['s']) dy = 1;
+            if (keys['a']) dx = -1;
+            if (keys['d']) dx = 1;
+            
+            if (dx !== 0 || dy !== 0) {
+                const len = Math.sqrt(dx*dx + dy*dy);
+                player.x += (dx/len) * player.speed;
+                player.y += (dy/len) * player.speed;
+            }
+            
+            // 朝向
+            const screenX = player.x - camera.x + canvas.width/2;
+            const screenY = player.y - camera.y + canvas.height/2;
+            // 狂战士开技能时不能改变朝向
+            if (!(player.classType === 'berserker' && player.skillActiveTimer > 0)) {
+                player.angle = Math.atan2(mouse.y - screenY, mouse.x - screenX);
+            }
+        }
+
+        // 普通攻击
+        if (player.attackCd > 0) player.attackCd -= dt * 1000;
+        if (mouse.leftDown && player.attackCd <= 0 && player.skillActiveTimer <= 0) {
+            attack();
+        }
+
+        // 敌人 AI
+        enemies.forEach((e, index) => {
+            const angle = Math.atan2(player.y - e.y, player.x - e.x);
+            e.x += Math.cos(angle) * e.speed;
+            e.y += Math.sin(angle) * e.speed;
+
+            // 碰撞伤害
+            const dist = Math.hypot(player.x - e.x, player.y - e.y);
+            if (dist < player.size + e.size) {
+                if (!player.isInvulnerable) {
+                    player.dead = true;
+                    gameOver(false);
+                }
+            }
+        });
+
+        // 灾难
+        hazards.forEach((h, i) => {
+            h.life -= dt;
+            if (h.life < 1.5 && h.life > 0) h.active = true;
+            if (h.life <= 0) hazards.splice(i, 1);
+            if (h.active) {
+                const dist = Math.hypot(player.x - h.x, player.y - h.y);
+                if (dist < h.radius && !player.isInvulnerable) {
+                     player.dead = true;
+                     gameOver(false);
+                }
+            }
+        });
+
+        // 粒子
+        particles.forEach((p, i) => {
+            p.life -= dt;
+            if (p.type !== 'ring') {
+                p.x += p.vx || 0;
+                p.y += p.vy || 0;
+            } else {
+                p.curR = (p.curR || 10) + 10;
+            }
+            if (p.life <= 0) particles.splice(i, 1);
+        });
+
+        if (enemies.length < 30) spawnEnemy();
+
+        camera.x = player.x;
+        camera.y = player.y;
+
+        updateUI();
+    }
+
+    function attack() {
+        const wp = WEAPONS[player.level];
+        // 攻速受职业影响? 暂时统一
+        player.attackCd = wp.cd;
+
+        enemies.forEach((e, i) => {
+            const dx = e.x - player.x;
+            const dy = e.y - player.y;
+            const dist = Math.hypot(dx, dy);
+            const angleToEnemy = Math.atan2(dy, dx);
+            
+            let angleDiff = angleToEnemy - player.angle;
+            while (angleDiff > Math.PI) angleDiff -= Math.PI*2;
+            while (angleDiff < -Math.PI) angleDiff += Math.PI*2;
+
+            // 判定范围
+            let hitWidth = 0.8; 
+            if (player.level >= 3) hitWidth = 1.5; // 高级武器范围大
+
+            if (dist < wp.range && Math.abs(angleDiff) < hitWidth) {
+                killEnemy(i, e.x, e.y);
+            }
+        });
+    }
+
+    function killEnemy(index, x, y) {
+        if(enemies[index]) {
+            enemies.splice(index, 1);
+            createBlood(x, y);
+            addScore();
+        }
+    }
+
+    function addScore() {
+        player.kills++;
+        const thresholds = [2, 6, 12, 24]; 
+        if (player.level < 4 && player.kills >= thresholds[player.level]) {
+            player.level++;
+            player.size += 2;
+            // 升级特效
+            for(let i=0;i<15;i++) particles.push({
+                x: player.x, y: player.y, 
+                vx: (Math.random()-0.5)*15, vy: (Math.random()-0.5)*15, 
+                life: 0.8, color: '#ffeb3b', size: 6
+            });
+        }
+    }
+
+    function createHazard() {
+        const angle = Math.random() * Math.PI * 2;
+        const dist = 50 + Math.random() * 300;
+        hazards.push({ x: player.x + Math.cos(angle)*dist, y: player.y + Math.sin(angle)*dist, radius: 120, life: 3, active: false });
+        const banner = document.getElementById('event-banner');
+        banner.style.opacity = 1;
+        setTimeout(() => banner.style.opacity = 0, 1500);
+    }
+
+    function createBlood(x, y) {
+        for(let i=0; i<4; i++) {
+            particles.push({
+                x: x, y: y, vx: (Math.random()-0.5)*10, vy: (Math.random()-0.5)*10,
+                life: 0.4, color: '#ff4757', size: 4
+            });
+        }
+    }
+
+    function gameOver(win) {
+        gameState = "END";
+        document.getElementById('menu-layer').style.display = 'flex';
+        document.getElementById('start-panel').style.display = 'none';
+        document.getElementById('game-over-panel').style.display = 'block';
+        
+        const title = document.getElementById('end-title');
+        title.innerText = win ? "🏆 SURVIVED!" : "☠️ YOU DIED";
+        title.style.color = win ? "#ffd700" : "#cfd8dc";
+        
+        document.getElementById('end-sub').innerText = 
+            `${CLASS_CONFIG[player.classType].name} | 最终等级: Lv${player.level+1} | 击杀: ${player.kills}`;
+    }
+
+    // --- 渲染 ---
+    function draw() {
+        // 背景
+        ctx.fillStyle = "#1a1a1a";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        
+        ctx.save();
+        ctx.translate(-camera.x + canvas.width/2, -camera.y + canvas.height/2);
+
+        // 网格
+        ctx.strokeStyle = "#333"; ctx.lineWidth = 2;
+        const g = 100;
+        const sx = Math.floor((camera.x - canvas.width/2)/g)*g;
+        const sy = Math.floor((camera.y - canvas.height/2)/g)*g;
+        for (let x=sx; x<sx+canvas.width+g; x+=g) { ctx.beginPath(); ctx.moveTo(x, sy); ctx.lineTo(x, sy+canvas.height+g); ctx.stroke(); }
+        for (let y=sy; y<sy+canvas.height+g; y+=g) { ctx.beginPath(); ctx.moveTo(sx, y); ctx.lineTo(sx+canvas.width+g, y); ctx.stroke(); }
+
+        // 灾难
+        hazards.forEach(h => {
+            ctx.beginPath(); ctx.arc(h.x, h.y, h.radius, 0, Math.PI*2);
+            ctx.fillStyle = h.active ? "rgba(255,50,50,0.8)" : "rgba(255,50,50,0.2)";
+            ctx.fill(); ctx.strokeStyle = "red"; ctx.stroke
